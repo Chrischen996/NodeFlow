@@ -1,0 +1,90 @@
+tsconfig.test.json
+  s_99367e7def064c::t_e95c2fe62fd426 1-15
+playwright.config.ts
+  s_99367e7def064c::t_e95c2fe62fd426 1-14,16-35
+  s_99367e7def064c::t_c9daf9f6536200 15
+src/styles.css
+  s_99367e7def064c::t_72f79dba9bc2ca 815-816,862,1049-1050,1054-1074,1253
+  s_99367e7def064c::t_0bf0c5fc25bbc8 1053
+  s_99367e7def064c::t_2a3ae8e755828b 812,1047
+tests/fixtures.ts
+  s_99367e7def064c::t_e95c2fe62fd426 1-18
+public/favicon.svg
+  s_99367e7def064c::t_ecba39bb470d33 1-12
+README.md
+  s_99367e7def064c::t_c9daf9f6536200 39
+  s_99367e7def064c::t_ad6a3ab470b31f 24-38,40
+src/WorkbenchCanvas.tsx
+  s_99367e7def064c::t_b114e8ebad5442 175,203,225,243
+  s_99367e7def064c::t_0bf0c5fc25bbc8 469
+  s_99367e7def064c::t_bb86f2ace3a3f5 87-88,188-195,197-202,205,209
+  s_99367e7def064c::t_4a53ee819eb148 25-28
+  s_99367e7def064c::t_e57883446f3c5e 1,8,24,89-95,166,168,178-180,182-186,196,206-208,210-213,228-230,234-235,245-247,251-252,383-392,421,470-504
+  s_99367e7def064c::t_b760c13341c1dd 107-112,121,142,150,158,176,204,226,270-271,294,308,318,399,402,506
+  s_99367e7def064c::t_d6db0721bb2177 177,227,244
+  s_99367e7def064c::t_ecba39bb470d33 403,405-406
+  s_99367e7def064c::t_f9348d4f27de8f 187
+tsconfig.json
+  s_99367e7def064c::t_e95c2fe62fd426 5-6
+index.html
+  s_99367e7def064c::t_ecba39bb470d33 8
+src/App.tsx
+  s_99367e7def064c::t_3b3a9c04949a4b 365,367
+tests/workbench.spec.ts
+  s_99367e7def064c::t_e95c2fe62fd426 1-213
+src/RemoteControlCanvas.tsx
+  s_99367e7def064c::t_d6db0721bb2177 46-54
+.gitignore
+  s_99367e7def064c::t_e95c2fe62fd426 6-7
+tests/navigation.spec.ts
+  s_99367e7def064c::t_e95c2fe62fd426 1-35
+tests/helpers.ts
+  s_99367e7def064c::t_6272f138606cf2 21-23
+  s_99367e7def064c::t_e95c2fe62fd426 1-20,24-50
+package.json
+  s_99367e7def064c::t_e95c2fe62fd426 10-12
+  s_99367e7def064c::t_0da250cafa3281 21
+  s_99367e7def064c::t_b209bc4e5e6802 20
+package-lock.json
+  s_99367e7def064c::t_4b8b481eaec4db 16-17,799-814,1326-1335,1838-1866,2039-2045
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "5f9cc903a7f5d176e26129f8e7882752c6f08170",
+  "prompts": {},
+  "sessions": {
+    "s_99367e7def064c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29b72-2f58-7c53-9178-c93fe05fd0b9",
+        "model": "workbuddy-ai/deepseek-v4.1-flash-sg"
+      },
+      "human_author": "cjx02250297 <cjx02250297@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_02d0c87cfd0547": 61,
+    "t_0bf0c5fc25bbc8": 64,
+    "t_0da250cafa3281": 64,
+    "t_2a3ae8e755828b": 61,
+    "t_3b3a9c04949a4b": 62,
+    "t_4a53ee819eb148": 62,
+    "t_6272f138606cf2": 64,
+    "t_72f79dba9bc2ca": 61,
+    "t_8c514b97669730": 62,
+    "t_ad6a3ab470b31f": 64,
+    "t_b114e8ebad5442": 62,
+    "t_b209bc4e5e6802": 64,
+    "t_b386eff029837a": 64,
+    "t_b760c13341c1dd": 62,
+    "t_bb86f2ace3a3f5": 60,
+    "t_c9daf9f6536200": 64,
+    "t_ce3a5245dc2a70": 61,
+    "t_d6db0721bb2177": 59,
+    "t_e57883446f3c5e": 61,
+    "t_e635c533c712c6": 64,
+    "t_e95c2fe62fd426": 64,
+    "t_ecba39bb470d33": 64
+  }
+}
