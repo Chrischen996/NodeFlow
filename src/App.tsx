@@ -362,9 +362,9 @@ function App() {
           {operationNotice && <div className={`operation-toast ${operationNotice.state}`} role="status" aria-live="polite"><span>{operationNotice.state === 'running' ? '◌' : '✓'}</span><span>{operationNotice.text}</span><button onClick={() => setOperationNotice(null)} aria-label="关闭操作提示">×</button></div>}
 
           <div id="workspace-tab-panel" className="workspace-tab-panel" role="tabpanel" tabIndex={0} aria-labelledby={`workspace-tab-${view}`}>
-          {view === 'overview' && <section className="workbench-screen" aria-label="集群运行工作流">
+          {view === 'overview' && <section className="workbench-screen" aria-label="集群运行树状工作流">
             <div className="workbench-screen-toolbar">
-              <div className="workbench-screen-title"><span className="workbench-screen-eyebrow">NODEFLOW WORKBENCH · {nodes.length} COMPUTERS</span><h1>集群运行画布</h1><p>{onlineCount} / {nodes.length} 台在线 · {runningServiceCount} 个服务已响应 · 平均延迟 {averageLatency} ms</p></div>
+              <div className="workbench-screen-title"><span className="workbench-screen-eyebrow">NODEFLOW WORKBENCH · {nodes.length} COMPUTERS</span><h1>集群运行树</h1><p>{onlineCount} / {nodes.length} 台在线 · {runningServiceCount} 个服务已响应 · 平均延迟 {averageLatency} ms</p></div>
               <div className="workbench-screen-actions">
                 <div className="workbench-mode-switch" role="tablist" aria-label="画布工作流">
                   <button type="button" role="tab" aria-selected={workflowMode === 'status'} className={workflowMode === 'status' ? 'active' : ''} onClick={() => setWorkflowMode('status')}>运行状态</button>

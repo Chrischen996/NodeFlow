@@ -1,10 +1,11 @@
-import { memo, useCallback, useEffect, useMemo } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Background,
   BackgroundVariant,
   Controls,
   Handle,
   MarkerType,
+  Panel,
   Position,
   ReactFlow,
   useEdgesState,
@@ -20,6 +21,11 @@ import { NodeDetailsCard } from './NodeDetailsCard'
 export type WorkbenchHealth = 'healthy' | 'warning' | 'offline'
 export type WorkbenchServiceHealth = WorkbenchHealth | 'unknown'
 export type WorkbenchService = 'pi' | 'docker' | 'vpn'
+type WorkbenchEdgeStatus = WorkbenchHealth | 'flow'
+type WorkbenchEdge = Edge<{ status: WorkbenchEdgeStatus }> & {
+  type: 'smoothstep'
+  pathOptions?: { stepPosition?: number }
+}
 
 export type WorkbenchNodeRecord = {
   id: string
@@ -78,6 +84,15 @@ type ActivityNode = Node<ActivityNodeData, 'activity'>
 type WorkbenchGraphNode = HostNode | CollectorNode | DetailNode | AlertNode | ActivityNode
 
 const healthLabels: Record<WorkbenchServiceHealth, string> = { healthy: '正常', warning: '需关注', offline: '离线', unknown: '未知' }
+const healthColors: Record<WorkbenchHealth, string> = { healthy: '#63cba4', warning: '#e1aa56', offline: '#df7b81' }
+const healthSeverity: Record<WorkbenchHealth, number> = { healthy: 0, warning: 1, offline: 2 }
+const edgeStatusOrder: WorkbenchEdgeStatus[] = ['healthy', 'warning', 'offline', 'flow']
+const edgeStatusMeta: Record<WorkbenchEdgeStatus, { label: string; color: string; labelColor: string; hint: string }> = {
+  healthy: { label: '正常', color: healthColors.healthy, labelColor: '#b9e4d3', hint: '只看正常状态连线' },
+  warning: { label: '异常', color: healthColors.warning, labelColor: '#f0d29b', hint: '只看异常与需关注连线' },
+  offline: { label: '连接中断', color: healthColors.offline, labelColor: '#f1b1b6', hint: '只看离线与心跳中断连线' },
+  flow: { label: '流程', color: '#7189ce', labelColor: '#c6d3fa', hint: '只看详情与操作流程连线' },
+}
 
 function createNodes(
   records: WorkbenchNodeRecord[],
@@ -89,12 +104,12 @@ function createNodes(
   onSelect: (id: string) => void,
 ): WorkbenchGraphNode[] {
   const positions = [
-    { x: 380, y: 115 },
-    { x: 750, y: 115 },
-    { x: 380, y: 335 },
-    { x: 750, y: 335 },
-    { x: 380, y: 555 },
-    { x: 750, y: 555 },
+    { x: 160, y: 340 },
+    { x: 760, y: 340 },
+    { x: 1360, y: 340 },
+    { x: 460, y: 590 },
+    { x: 1060, y: 590 },
+    { x: 1660, y: 590 },
   ]
   const selected = records.find((record) => record.id === selectedId) ?? records[0]
   const onlineRecords = records.filter((record) => record.health !== 'offline')
@@ -103,7 +118,7 @@ function createNodes(
     {
       id: 'collector',
       type: 'collector',
-      position: { x: 30, y: 335 },
+      position: { x: 785, y: 100 },
       data: {
         online: onlineRecords.length,
         total: records.length,
@@ -124,7 +139,7 @@ function createNodes(
     {
       id: 'selected-detail',
       type: 'detail',
-      position: { x: 1120, y: 105 },
+      position: { x: 600, y: 870 },
       data: { node: selected, runningActions, onRestart },
       draggable: true,
       selectable: false,
@@ -132,7 +147,7 @@ function createNodes(
     {
       id: 'recent-alerts',
       type: 'alerts',
-      position: { x: 1120, y: 570 },
+      position: { x: 100, y: 870 },
       data: { events, onSelect },
       draggable: true,
       selectable: false,
@@ -140,7 +155,7 @@ function createNodes(
     {
       id: 'recent-operations',
       type: 'activity',
-      position: { x: 1540, y: 250 },
+      position: { x: 1250, y: 983 },
       data: { operations },
       draggable: true,
       selectable: false,
@@ -148,37 +163,56 @@ function createNodes(
   ]
 }
 
-function createEdges(records: WorkbenchNodeRecord[], selectedId: string, events: WorkbenchEvent[]): Edge[] {
+function createEdges(records: WorkbenchNodeRecord[], selectedId: string, events: WorkbenchEvent[]): WorkbenchEdge[] {
   const reportEdges = records.map((record) => {
-    const tone = record.health === 'offline' ? '#df7b81' : record.health === 'warning' ? '#e1aa56' : '#63cba4'
+    const meta = edgeStatusMeta[record.health]
     return {
       id: `report-${record.id}`,
       source: record.id,
       target: 'collector',
       sourceHandle: 'report',
       targetHandle: 'receive',
-      type: 'smoothstep',
+      type: 'smoothstep' as const,
+      pathOptions: { stepPosition: 0 },
+      animated: true,
+      interactionWidth: 26,
+      data: { status: record.health },
+      className: `workbench-edge workbench-edge-${record.health}`,
       label: record.health === 'offline' ? '心跳中断' : record.health === 'warning' ? '状态需关注' : '状态上报',
-      markerEnd: { type: MarkerType.ArrowClosed, color: tone },
-      style: { stroke: tone },
-      labelBgStyle: { fill: '#192638', fillOpacity: 0.96 },
-      labelStyle: { fill: '#c4cee0' },
+      markerEnd: { type: MarkerType.ArrowClosed, color: meta.color },
+      style: { stroke: meta.color },
+      labelBgStyle: { fill: '#192638', fillOpacity: 0.96, stroke: meta.color, strokeOpacity: 0.5 },
+      labelStyle: { fill: meta.labelColor },
     }
   })
-  const alertSources = [...new Set(events.map((event) => event.nodeId))]
-  const alertEdges = alertSources.map((nodeId) => ({
-    id: `alert-${nodeId}`,
-    source: nodeId,
-    target: 'recent-alerts',
-    sourceHandle: 'inspect',
-    targetHandle: 'events-in',
-    type: 'smoothstep' as const,
-    label: '异常事件',
-    markerEnd: { type: MarkerType.ArrowClosed, color: '#e1aa56' },
-    style: { stroke: '#a47c43', strokeDasharray: '5 5' },
-    labelBgStyle: { fill: '#192638', fillOpacity: 0.96 },
-    labelStyle: { fill: '#dbbb86' },
-  }))
+  const alertTones = new Map<string, WorkbenchHealth>()
+  for (const event of events) {
+    const current = alertTones.get(event.nodeId)
+    if (current === undefined || healthSeverity[event.tone] > healthSeverity[current]) {
+      alertTones.set(event.nodeId, event.tone)
+    }
+  }
+  const alertEdges = [...alertTones].map(([nodeId, tone]) => {
+    const meta = edgeStatusMeta[tone]
+    return {
+      id: `alert-${nodeId}`,
+      source: nodeId,
+      target: 'recent-alerts',
+      sourceHandle: 'inspect',
+      targetHandle: 'events-in',
+      type: 'smoothstep' as const,
+      pathOptions: { stepPosition: 1 },
+      animated: true,
+      interactionWidth: 26,
+      data: { status: tone },
+      className: `workbench-edge workbench-edge-${tone}`,
+      label: tone === 'offline' ? '连接中断' : tone === 'warning' ? '异常事件' : '状态事件',
+      markerEnd: { type: MarkerType.ArrowClosed, color: meta.color },
+      style: { stroke: meta.color, strokeDasharray: '5 5' },
+      labelBgStyle: { fill: '#192638', fillOpacity: 0.96, stroke: meta.color, strokeOpacity: 0.5 },
+      labelStyle: { fill: meta.labelColor },
+    }
+  })
 
   return [
     ...reportEdges,
@@ -188,12 +222,17 @@ function createEdges(records: WorkbenchNodeRecord[], selectedId: string, events:
       target: 'selected-detail',
       sourceHandle: 'inspect',
       targetHandle: 'detail-in',
-      type: 'smoothstep',
+      type: 'smoothstep' as const,
+      pathOptions: { stepPosition: 1 },
+      animated: true,
+      interactionWidth: 26,
+      data: { status: 'flow' },
+      className: 'workbench-edge workbench-edge-flow',
       label: '查看主机与服务',
       markerEnd: { type: MarkerType.ArrowClosed, color: '#8199ed' },
       style: { stroke: '#7189ce' },
-      labelBgStyle: { fill: '#192638', fillOpacity: 0.96 },
-      labelStyle: { fill: '#c4cee0' },
+      labelBgStyle: { fill: '#192638', fillOpacity: 0.96, stroke: edgeStatusMeta.flow.color, strokeOpacity: 0.5 },
+      labelStyle: { fill: edgeStatusMeta.flow.labelColor },
     },
     {
       id: 'detail-operations',
@@ -201,12 +240,16 @@ function createEdges(records: WorkbenchNodeRecord[], selectedId: string, events:
       target: 'recent-operations',
       sourceHandle: 'activity-out',
       targetHandle: 'activity-in',
-      type: 'smoothstep',
+      type: 'smoothstep' as const,
+      animated: true,
+      interactionWidth: 26,
+      data: { status: 'flow' },
+      className: 'workbench-edge workbench-edge-flow',
       label: '重启操作记录',
       markerEnd: { type: MarkerType.ArrowClosed, color: '#8199ed' },
       style: { stroke: '#7189ce' },
-      labelBgStyle: { fill: '#192638', fillOpacity: 0.96 },
-      labelStyle: { fill: '#c4cee0' },
+      labelBgStyle: { fill: '#192638', fillOpacity: 0.96, stroke: edgeStatusMeta.flow.color, strokeOpacity: 0.5 },
+      labelStyle: { fill: edgeStatusMeta.flow.labelColor },
     },
     ...alertEdges,
   ]
@@ -224,8 +267,8 @@ function HostNodeView({ data }: NodeProps<HostNode>) {
 
   return (
     <div className={`workbench-host-node ${data.health} ${data.selected ? 'selected' : ''}`} role="group" aria-label={`${data.name}, ${data.id}, ${healthLabels[data.health]}`}>
-      <Handle type="source" id="report" position={Position.Left} isConnectable={false} className="workbench-node-port source" />
-      <Handle type="source" id="inspect" position={Position.Right} isConnectable={false} className="workbench-node-port inspect" />
+      <Handle type="source" id="report" position={Position.Top} isConnectable={false} className="workbench-node-port source" />
+      <Handle type="source" id="inspect" position={Position.Bottom} isConnectable={false} className="workbench-node-port inspect" />
       <header className="workbench-host-header">
         <span className="workbench-host-icon" aria-hidden="true">⌘</span>
         <span className="workbench-host-heading"><small>{data.id}</small><strong>{data.name}</strong></span>
@@ -248,7 +291,7 @@ function HostNodeView({ data }: NodeProps<HostNode>) {
 function CollectorNodeView({ data }: NodeProps<CollectorNode>) {
   return (
     <div className="workbench-collector-node" role="group" aria-label={`NodeFlow 集群采集入口，${data.online}台在线，共${data.total}台`}>
-      <Handle type="target" id="receive" position={Position.Right} isConnectable={false} className="workbench-node-port target" />
+      <Handle type="target" id="receive" position={Position.Bottom} isConnectable={false} className="workbench-node-port target" />
       <span className="workbench-collector-icon" aria-hidden="true">⌁</span>
       <small>集群状态工作流</small>
       <strong>NodeFlow 工作台</strong>
@@ -262,7 +305,7 @@ function CollectorNodeView({ data }: NodeProps<CollectorNode>) {
 function DetailNodeView({ data }: NodeProps<DetailNode>) {
   return (
     <>
-      <Handle type="target" id="detail-in" position={Position.Left} isConnectable={false} className="workbench-node-port target" />
+      <Handle type="target" id="detail-in" position={Position.Top} isConnectable={false} className="workbench-node-port target" />
       <Handle type="source" id="activity-out" position={Position.Right} isConnectable={false} className="workbench-node-port source" />
       <NodeDetailsCard node={data.node} runningActions={data.runningActions} onRestart={data.onRestart} />
     </>
@@ -272,7 +315,7 @@ function DetailNodeView({ data }: NodeProps<DetailNode>) {
 function AlertsNodeView({ data }: NodeProps<AlertNode>) {
   return (
     <div className="workbench-activity-node workbench-alerts-node" role="group" aria-label="最近异常事件">
-      <Handle type="target" id="events-in" position={Position.Left} isConnectable={false} className="workbench-node-port target" />
+      <Handle type="target" id="events-in" position={Position.Top} isConnectable={false} className="workbench-node-port target" />
       <header className="workbench-activity-header"><span><small>异常流</small><strong>最近告警</strong></span><b>{data.events.length}</b></header>
       <div className="workbench-alert-list">
         {data.events.map((event) => (
@@ -337,19 +380,30 @@ export default function WorkbenchCanvas({
 }) {
   const initialNodes = useMemo(() => createNodes(records, selectedId, runningActions, events, operations, onRestart, onSelect), [])
   const [graphNodes, setGraphNodes, onNodesChange] = useNodesState<WorkbenchGraphNode>(initialNodes)
-  const [edges, setEdges, onEdgesChange] = useEdgesState(createEdges(records, selectedId, events))
+  const [edges, setEdges, onEdgesChange] = useEdgesState<WorkbenchEdge>(createEdges(records, selectedId, events))
+  const [activeEdgeStatus, setActiveEdgeStatus] = useState<WorkbenchEdgeStatus | null>(null)
+  const edgeStatusCounts = useMemo(() => {
+    const counts: Record<WorkbenchEdgeStatus, number> = { healthy: 0, warning: 0, offline: 0, flow: 0 }
+    for (const edge of edges) {
+      const status = edge.data?.status
+      if (status) counts[status] += 1
+    }
+    return counts
+  }, [edges])
   // SelectionListener reruns its effect when this callback changes.
   const handleSelectionChange = useCallback<OnSelectionChangeFunc<WorkbenchGraphNode>>(({ nodes: selectedNodes }) => {
     const selectedHost = selectedNodes.find((node) => node.type === 'host')
     if (selectedHost) onSelect(selectedHost.id)
   }, [onSelect])
   const viewportWidth = typeof window === 'undefined' ? 1400 : window.innerWidth
+  const viewportHeight = typeof window === 'undefined' ? 900 : window.innerHeight
   const isMobile = viewportWidth <= 760
   const canvasWidth = viewportWidth <= 760 ? viewportWidth : viewportWidth - 256
-  const zoom = isMobile ? 0.92 : Math.max(0.35, Math.min(0.72, (canvasWidth - 48) / 1810))
+  const zoom = isMobile ? 0.72 : Math.max(0.35, Math.min(0.69, (canvasWidth - 96) / 1860, (viewportHeight - 170) / 1126))
+  const treeTopInset = isMobile ? 80 : 104
   const initialViewport = isMobile
-    ? { x: canvasWidth / 2 - 316 * zoom / 2 - 1120 * zoom, y: 88 - 105 * zoom, zoom }
-    : { x: (canvasWidth - 1810 * zoom) / 2 - 30 * zoom, y: 16, zoom }
+    ? { x: canvasWidth / 2 - 250 * zoom / 2 - 785 * zoom, y: treeTopInset - 100 * zoom, zoom }
+    : { x: (canvasWidth - 1860 * zoom) / 2 - 100 * zoom, y: Math.max(16, treeTopInset - 100 * zoom), zoom }
 
   useEffect(() => {
     setGraphNodes((current) => {
@@ -364,7 +418,7 @@ export default function WorkbenchCanvas({
   }, [records, selectedId, runningActions, events, operations, onRestart, onSelect, setEdges, setGraphNodes])
 
   return (
-    <div className="workbench-canvas-wrap" onKeyDown={(event) => {
+    <div className="workbench-canvas-wrap" data-edge-filter={activeEdgeStatus ?? undefined} onKeyDown={(event) => {
       if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return
       const target = event.target
       if (!(target instanceof HTMLElement)) return
@@ -412,8 +466,44 @@ export default function WorkbenchCanvas({
         }}
       >
         <Background variant={BackgroundVariant.Dots} gap={21} size={1.1} color="#37465d" />
+        <Panel position="top-right" className="workbench-edge-legend nodrag nopan" aria-label="按连线状态筛选">
+          <span className="workbench-edge-legend-title">连线</span>
+          <div className="workbench-edge-legend-options">
+            <button
+              type="button"
+              className={`workbench-edge-legend-option all ${activeEdgeStatus === null ? 'active' : ''}`}
+              aria-pressed={activeEdgeStatus === null}
+              aria-label={`显示全部 ${edges.length} 条连线`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => { event.stopPropagation(); setActiveEdgeStatus(null) }}
+            >
+              <i className="workbench-edge-legend-swatch" aria-hidden="true" />
+              <span>全部</span>
+              <strong>{edges.length}</strong>
+            </button>
+            {edgeStatusOrder.map((status) => {
+              const meta = edgeStatusMeta[status]
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  className={`workbench-edge-legend-option ${status} ${activeEdgeStatus === status ? 'active' : ''}`}
+                  aria-pressed={activeEdgeStatus === status}
+                  aria-label={`${meta.hint}，共 ${edgeStatusCounts[status]} 条`}
+                  title={meta.hint}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => { event.stopPropagation(); setActiveEdgeStatus((current) => current === status ? null : status) }}
+                >
+                  <i className="workbench-edge-legend-swatch" aria-hidden="true" />
+                  <span>{meta.label}</span>
+                  <strong>{edgeStatusCounts[status]}</strong>
+                </button>
+              )
+            })}
+          </div>
+        </Panel>
         <Controls position="bottom-left" showInteractive={false} aria-label="画布缩放控制" />
-        <div className="workbench-canvas-hint">拖动空白区域平移 · 拖动节点整理工作流 · 滚轮缩放</div>
+        <div className="workbench-canvas-hint">根节点向下分支 · 拖动节点调整树形 · 滚轮缩放</div>
       </ReactFlow>
     </div>
   )

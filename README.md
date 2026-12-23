@@ -21,6 +21,23 @@ npm run build
 npm run preview
 ```
 
+## 自动化测试
+
+端到端测试使用 Playwright 驱动本机已安装的 Google Chrome，默认覆盖桌面布局，不下载额外的浏览器内核。
+
+```bash
+# 无头模式
+npm run test:e2e
+
+# 打开 Chrome 观察交互
+npm run test:e2e:headed
+
+# 只运行一个测试文件
+npx playwright test tests/workbench.spec.ts
+```
+
+测试会检查控制台错误、页面异常、树形布局与节点边界、`1280×720` 桌面适配、连线状态筛选与动画、悬停和选中反馈、第三台电脑的详情弹窗与焦点恢复、重启确认流程，以及工作台、节点管理、告警记录和远程控制画布之间的切换。失败时会在 `test-results/` 中保存截图和 Playwright trace，并生成 `playwright-report/` 报告。
+
 ## 原型中已有的界面
 
 - 工作台总览：集群概况、工作流链路、主机资源、服务检查和最近异常。

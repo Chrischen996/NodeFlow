@@ -809,8 +809,11 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(78, 121, 246
 .control-canvas .control-node-port.source { background: #809aff; box-shadow: 0 0 0 1px #536db9; }
 .control-canvas .control-node-port:hover, .control-canvas .control-node-port.connecting { background: #f1b65a; box-shadow: 0 0 0 3px rgba(241,182,90,.2); }
 .control-canvas .react-flow__edge-path { stroke: #6f8fed; stroke-width: 2px; }
+.control-canvas .react-flow__edge-interaction { pointer-events: stroke; stroke: transparent; }
 .control-canvas .react-flow__edge.selected .react-flow__edge-path { stroke: #a0b5ff; stroke-width: 2.5px; }
 .control-canvas .react-flow__edge.animated .react-flow__edge-path { stroke-dasharray: 7 5; animation: control-edge-flow 1.05s linear infinite; }
+.control-canvas .react-flow__edge { transition: opacity .18s ease; }
+.control-canvas .react-flow__edge:hover .react-flow__edge-path, .control-canvas .react-flow__edge.selected .react-flow__edge-path { stroke-width: 3px; filter: drop-shadow(0 0 3px rgba(102,132,238,.48)); }
 .control-canvas .react-flow__edge path { vector-effect: non-scaling-stroke; }
 .control-canvas .react-flow__arrowhead { fill: #829cff; }
 .control-canvas .react-flow__edge-text { fill: #c9d2e3; font-size: 9px; }
@@ -856,6 +859,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(78, 121, 246
 
 @media (prefers-reduced-motion: reduce) {
   .control-canvas .react-flow__edge.animated .react-flow__edge-path { animation: none; }
+  .control-canvas .react-flow__edge { transition: none; }
 }
 
 /* The main workbench uses the same interactive graph language as the remote workflow. */
@@ -1040,9 +1044,34 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(78, 121, 246
 .workbench-canvas .react-flow__node-detail { width: 316px; }
 .workbench-canvas .react-flow__node-alerts, .workbench-canvas .react-flow__node-activity { width: 300px; }
 .workbench-canvas .react-flow__edge-path { stroke-width: 1.8px; }
+.workbench-canvas .react-flow__edge-interaction { pointer-events: stroke; stroke: transparent; }
 .workbench-canvas .react-flow__edge.animated .react-flow__edge-path { stroke-dasharray: 7 5; animation: control-edge-flow 1.15s linear infinite; }
+.workbench-canvas .react-flow__edge { transition: opacity .18s ease; }
+.workbench-canvas .react-flow__edge:hover .react-flow__edge-path, .workbench-canvas .react-flow__edge.selected .react-flow__edge-path { stroke-width: 2.8px; filter: drop-shadow(0 0 3px rgba(43,66,102,.34)); }
 .workbench-canvas .react-flow__edge-text { fill: #56657c; font-size: 9px; font-weight: 600; }
 .workbench-canvas .react-flow__edge-textbg { fill: rgba(248,250,253,.96); fill-opacity: 1; stroke: #dfe5ee; stroke-width: 1px; }
+.workbench-canvas .react-flow__panel.top.right.workbench-edge-legend { display: flex; align-items: center; gap: 8px; margin: 82px 17px 0 0; padding: 6px 7px; border: 1px solid rgba(222,228,237,.92); border-radius: 10px; background: rgba(255,255,255,.9); color: #6d7a8f; box-shadow: 0 5px 16px rgba(31,45,68,.09); backdrop-filter: blur(12px); }
+.workbench-edge-legend-title { padding: 0 1px; color: #8b96a7; font-size: 9px; font-weight: 700; letter-spacing: .3px; white-space: nowrap; }
+.workbench-edge-legend-options { display: flex; align-items: center; gap: 3px; }
+.workbench-edge-legend-option { --legend-color: #8290a6; display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 7px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #738096; font: 600 9px/1 Manrope, 'DM Sans', sans-serif; white-space: nowrap; cursor: pointer; transition: border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease; }
+.workbench-edge-legend-option.healthy { --legend-color: #63cba4; }
+.workbench-edge-legend-option.warning { --legend-color: #e1aa56; }
+.workbench-edge-legend-option.offline { --legend-color: #df7b81; }
+.workbench-edge-legend-option.flow { --legend-color: #7189ce; }
+.workbench-edge-legend-option:hover { border-color: #e1e7f0; background: #f5f7fa; color: #43516a; }
+.workbench-edge-legend-option.active { border-color: #d3dcea; background: #fff; color: #334158; box-shadow: 0 1px 4px rgba(31,45,68,.1); }
+.workbench-edge-legend-option:focus-visible { outline: 3px solid rgba(78,121,246,.28); outline-offset: 2px; }
+.workbench-edge-legend-option strong { color: #8a96a8; font: 700 8px Manrope, 'DM Sans', sans-serif; }
+.workbench-edge-legend-option.active strong { color: #46556d; }
+.workbench-edge-legend-swatch { flex: 0 0 20px; width: 20px; height: 3px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--legend-color) 0 6px, transparent 6px 10px); opacity: .92; }
+.workbench-canvas-wrap[data-edge-filter="healthy"] .workbench-canvas .react-flow__edge:not(.workbench-edge-healthy),
+.workbench-canvas-wrap[data-edge-filter="warning"] .workbench-canvas .react-flow__edge:not(.workbench-edge-warning),
+.workbench-canvas-wrap[data-edge-filter="offline"] .workbench-canvas .react-flow__edge:not(.workbench-edge-offline),
+.workbench-canvas-wrap[data-edge-filter="flow"] .workbench-canvas .react-flow__edge:not(.workbench-edge-flow) { opacity: .13; }
+.workbench-canvas-wrap[data-edge-filter="healthy"] .workbench-canvas .react-flow__edge:not(.workbench-edge-healthy):hover,
+.workbench-canvas-wrap[data-edge-filter="warning"] .workbench-canvas .react-flow__edge:not(.workbench-edge-warning):hover,
+.workbench-canvas-wrap[data-edge-filter="offline"] .workbench-canvas .react-flow__edge:not(.workbench-edge-offline):hover,
+.workbench-canvas-wrap[data-edge-filter="flow"] .workbench-canvas .react-flow__edge:not(.workbench-edge-flow):hover { opacity: .72; }
 .workbench-canvas .react-flow__controls { bottom: 17px; left: 17px; overflow: hidden; border: 1px solid rgba(221,227,236,.96); border-radius: 9px; background: rgba(255,255,255,.9); box-shadow: 0 5px 16px rgba(31,45,68,.1); backdrop-filter: blur(10px); }
 .workbench-canvas .react-flow__controls-button { display: grid; place-items: center; width: 31px; height: 31px; border-bottom-color: #e7ebf1; background: transparent; color: #65738a; fill: #65738a; }
 .workbench-canvas .react-flow__controls-button:hover { background: #f1f4f8; }
@@ -1221,6 +1250,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(78, 121, 246
 
 @media (prefers-reduced-motion: reduce) {
   .workbench-canvas .react-flow__edge.animated .react-flow__edge-path { animation: none; }
+  .workbench-canvas .react-flow__edge, .workbench-edge-legend-option { transition: none; }
 }
 
 /* Keep the graph as the primary mobile surface, with the focused host detail in view. */
