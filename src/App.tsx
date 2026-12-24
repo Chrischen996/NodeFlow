@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import AiOpsPanel from './AiOpsPanel'
+import FloatingPet from './FloatingPet'
 import { NodeDetailsCard } from './NodeDetailsCard'
 import RemoteControlCanvas from './RemoteControlCanvas'
 import WorkbenchCanvas from './WorkbenchCanvas'
+import { analyzeNodeSnapshot, planAiHandling, summarizeAiOps, type AiDecision, type AiInsight, type AiStatus } from './aiOps'
+import { parsePetMemory, type PetMemory } from './aiPet'
+import { fetchLiveNodes } from './liveData'
+import type { Health, ServiceHealth } from './types'
 
-type Health = 'healthy' | 'warning' | 'offline'
-type ServiceHealth = Health | 'unknown'
-type View = 'overview' | 'nodes' | 'alerts'
+type View = 'overview' | 'nodes' | 'alerts' | 'ai'
 type ServiceKey = 'pi' | 'docker' | 'vpn'
 type OperationState = 'running' | 'success' | 'failed'
 
@@ -40,9 +44,11 @@ type NodeRecord = {
   uptime: string
   version: string
   note: string
+  lastHeartbeatAt?: string
+  lastHeartbeatSeconds?: number
 }
 
-const nodes: NodeRecord[] = [
+const demoNodes: NodeRecord[] = [
   { id: 'NF-SH-01', name: '上海 · 主节点', location: '上海 / 家庭网络', host: '192.168.1.21', health: 'healthy', pi: 'healthy', docker: 'healthy', vpn: 'healthy', cpu: 38, memory: 54, disk: 62, latency: 28, jitter: 4, loss: 0, uptime: '12天 08小时', version: '0.5.2', note: '所有检查项正常' },
   { id: 'NF-SH-02', name: '上海 · 备用节点', location: '上海 / 家庭网络', host: '192.168.1.22', health: 'warning', pi: 'healthy', docker: 'healthy', vpn: 'warning', cpu: 82, memory: 76, disk: 68, latency: 94, jitter: 38, loss: 2, uptime: '6天 03小时', version: '0.5.2', note: 'VPN 延迟偏高，主机负载升高' },
   { id: 'NF-HZ-01', name: '杭州 · 节点 01', location: '杭州 / 办公网络', host: '10.0.3.18', health: 'healthy', pi: 'healthy', docker: 'warning', vpn: 'healthy', cpu: 46, memory: 67, disk: 81, latency: 42, jitter: 7, loss: 0, uptime: '4天 19小时', version: '0.5.1', note: 'Docker 磁盘空间需要关注' },
@@ -65,6 +71,8 @@ const serviceImpacts: Record<ServiceKey, string> = {
   docker: '接入真实控制后，重启 Docker Engine 会影响这台电脑上的所有 Docker 容器。',
   vpn: '接入真实控制后，重连 VPN 可能短暂中断工作台与这台电脑的连接。',
 }
+const apiBase = import.meta.env.VITE_NODEFLOW_API?.trim().replace(/\/$/, '') || ''
+const petStorageKey = 'nodeflow.ai-pet.memory.v1'
 
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const }
@@ -86,6 +94,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     alert: <><path d="m10.3 3.7-8 14A1.5 1.5 0 0 0 3.6 20h16.8a1.5 1.5 0 0 0 1.3-2.3l-8-14a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4m0 3h.01" /></>,
     terminal: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m7 9 3 3-3 3m6 0h4" /></>,
     shield: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
+    pet: <><path d="M7.5 10.5 6 5l4.5 2.4a7.6 7.6 0 0 1 3 0L18 5l-1.5 5.5" /><ellipse cx="12" cy="14.5" rx="6.2" ry="5.5" /><circle cx="9.8" cy="14" r=".8" fill="currentColor" /><circle cx="14.2" cy="14" r=".8" fill="currentColor" /><path d="M11 16.4h2" /></>,
   }
   return <svg {...common}>{paths[name] ?? <circle cx="12" cy="12" r="8" />}</svg>
 }
@@ -125,9 +134,12 @@ function focusElement(element: HTMLElement | null) {
 }
 
 function App() {
-  const [selectedId, setSelectedId] = useState(nodes[0].id)
+  const [nodes, setNodes] = useState<NodeRecord[]>(apiBase ? [] : demoNodes)
+  const [selectedId, setSelectedId] = useState(demoNodes[0].id)
   const [view, setView] = useState<View>('overview')
   const [lastRefresh, setLastRefresh] = useState('刚刚更新')
+  const [cloudStatus, setCloudStatus] = useState<'connected' | 'disconnected'>(apiBase ? 'disconnected' : 'connected')
+  const [pollToken, setPollToken] = useState(0)
   const [query, setQuery] = useState('')
   const [expandedNodeId, setExpandedNodeId] = useState<string | null>(null)
   const [pendingAction, setPendingAction] = useState<RestartTarget | null>(null)
@@ -136,17 +148,26 @@ function App() {
   const [operationNotice, setOperationNotice] = useState<{ state: 'running' | 'success'; text: string } | null>(null)
   const [workflowMode, setWorkflowMode] = useState<'status' | 'control'>('status')
   const [controlCanvasOpened, setControlCanvasOpened] = useState(false)
+  const [insightStatus, setInsightStatus] = useState<Record<string, AiStatus>>({})
+  const [aiRefreshToken, setAiRefreshToken] = useState(0)
+  const [petMemory, setPetMemory] = useState<PetMemory>(() => {
+    try {
+      return parsePetMemory(window.localStorage.getItem(petStorageKey))
+    } catch {
+      return parsePetMemory(null)
+    }
+  })
   const focusNodeSearchOnViewChange = useRef(false)
   const nodeDetailsDialogRef = useRef<HTMLElement | null>(null)
   const nodeDetailsCloseButtonRef = useRef<HTMLButtonElement | null>(null)
   const nodeDetailsTriggerRef = useRef<HTMLElement | null>(null)
   const restartDialogRef = useRef<HTMLElement | null>(null)
   const restartCancelButtonRef = useRef<HTMLButtonElement | null>(null)
-  const restartTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const restartTriggerRef = useRef<HTMLElement | null>(null)
   const refreshTimerRef = useRef<number | null>(null)
-  const selected = nodes.find((node) => node.id === selectedId) ?? nodes[0]
+  const selected = nodes.find((node) => node.id === selectedId) ?? nodes[0] ?? demoNodes[0]
   const expandedNode = nodes.find((node) => node.id === expandedNodeId) ?? null
-  const filteredNodes = useMemo(() => nodes.filter((node) => `${node.id} ${node.name} ${node.location}`.toLowerCase().includes(query.toLowerCase())), [query])
+  const filteredNodes = useMemo(() => nodes.filter((node) => `${node.id} ${node.name} ${node.location}`.toLowerCase().includes(query.toLowerCase())), [nodes, query])
 
   useEffect(() => {
     if (!pendingAction) {
@@ -202,11 +223,43 @@ function App() {
     if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current)
   }, [])
 
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(petStorageKey, JSON.stringify(petMemory))
+    } catch {
+      // Ignore private-mode storage failures; the pet still works in memory.
+    }
+  }, [petMemory])
+
+  useEffect(() => {
+    if (!apiBase) return
+    let active = true
+    const load = async () => {
+      try {
+        const nextNodes = await fetchLiveNodes(`${apiBase}/api/nodes`)
+        if (!active) return
+        setNodes(nextNodes)
+        setCloudStatus('connected')
+        setLastRefresh(`更新于 ${new Date().toLocaleTimeString('zh-CN')}`)
+        setSelectedId((current) => nextNodes.some((node) => node.id === current) ? current : nextNodes[0]?.id ?? '')
+      } catch {
+        if (active) setCloudStatus('disconnected')
+      }
+    }
+    void load()
+    const timer = window.setInterval(() => void load(), 5000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [pollToken])
+
   const refresh = () => {
     if (refreshTimerRef.current !== null) window.clearTimeout(refreshTimerRef.current)
     setLastRefresh('刚刚更新')
+    if (apiBase) setPollToken((token) => token + 1)
     refreshTimerRef.current = window.setTimeout(() => {
-      setLastRefresh('约 1 分钟前')
+      if (!apiBase) setLastRefresh('约 1 分钟前')
       refreshTimerRef.current = null
     }, 60000)
   }
@@ -244,11 +297,21 @@ function App() {
     setExpandedNodeId(node.id)
   }, [])
 
-  const navItems: { id: View; label: string; icon: string; count?: number }[] = [
-    { id: 'overview', label: '工作台', icon: 'flow' },
-    { id: 'nodes', label: '节点管理', icon: 'nodes' },
-    { id: 'alerts', label: '告警记录', icon: 'bell', count: events.length },
-  ]
+  const runAiDecision = (decision: AiDecision) => {
+    if (decision.action === 'restart-service' && decision.service) {
+      const node = nodes.find((item) => item.id === decision.nodeId)
+      if (node) {
+        restartTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+        setPendingAction({ nodeId: node.id, nodeName: node.name, service: decision.service })
+      }
+      return
+    }
+    if (decision.action === 'retry' && decision.service === 'vpn') {
+      setOperationNotice({ state: 'success', text: `AI 建议已记录：${decision.nodeName} · 人工重连 OpenConnect VPN` })
+      return
+    }
+    setOperationNotice({ state: 'success', text: `AI 建议已记录：${decision.nodeName} · ${decision.label}` })
+  }
 
   useEffect(() => {
     if (view !== 'nodes' || !focusNodeSearchOnViewChange.current) return
@@ -282,9 +345,24 @@ function App() {
   const onlineCount = nodes.filter((node) => node.health !== 'offline').length
   const runningServiceCount = nodes.reduce((count, node) => count + [node.pi, node.docker, node.vpn].filter((status) => status !== 'offline' && status !== 'unknown').length, 0)
   const onlineNodeList = nodes.filter((node) => node.health !== 'offline')
-  const averageLatency = Math.round(onlineNodeList.reduce((sum, node) => sum + node.latency, 0) / onlineNodeList.length)
+  const averageLatency = onlineNodeList.length
+    ? Math.round(onlineNodeList.reduce((sum, node) => sum + node.latency, 0) / onlineNodeList.length)
+    : 0
   const stutterRiskCount = nodes.filter((node) => stutterLevel(node) === 'risk').length
-  const canvasEvents = useMemo(() => events.map((event) => ({ nodeId: event.node, nodeName: nodes.find((node) => node.id === event.node)?.name ?? event.node, title: event.title, detail: event.detail, time: event.time, tone: event.tone })), [])
+  const visibleEvents = useMemo(() => apiBase
+    ? events.filter((event) => nodes.some((node) => node.id === event.node))
+    : events, [nodes])
+  const canvasEvents = useMemo(() => visibleEvents.map((event) => ({ nodeId: event.node, nodeName: nodes.find((node) => node.id === event.node)?.name ?? event.node, title: event.title, detail: event.detail, time: event.time, tone: event.tone })), [nodes, visibleEvents])
+  const aiInsights: AiInsight[] = useMemo(() => analyzeNodeSnapshot(nodes, canvasEvents).map((insight) => ({ ...insight, status: insightStatus[insight.id] ?? 'open' })), [aiRefreshToken, insightStatus, nodes, canvasEvents])
+  const aiDecisions = useMemo(() => planAiHandling(aiInsights, operationLog), [aiInsights, operationLog])
+  const aiSummary = useMemo(() => summarizeAiOps(aiInsights, aiDecisions), [aiInsights, aiDecisions])
+  const nodeNames = useMemo(() => Object.fromEntries(nodes.map((node) => [node.id, node.name])), [nodes])
+  const navItems: { id: View; label: string; icon: string; count?: number }[] = [
+    { id: 'overview', label: '工作台', icon: 'flow' },
+    { id: 'nodes', label: '节点管理', icon: 'nodes' },
+    { id: 'alerts', label: '告警记录', icon: 'bell', count: visibleEvents.length },
+    { id: 'ai', label: 'AI 运维助手', icon: 'shield', count: aiSummary.critical + aiSummary.warning },
+  ]
   const canvasOperations = useMemo(() => operationLog.map((operation) => ({ nodeId: operation.nodeId, nodeName: operation.nodeName, serviceName: operation.serviceName, time: operation.time, state: operation.state })), [operationLog])
 
   return (
@@ -312,8 +390,8 @@ function App() {
           ))}
         </div>
 
-        <div className="sidebar-bottom">
-          <div className="sidebar-agent"><span className="agent-orb"><Icon name="shield" size={15} /></span><div><strong>采集器接入</strong><small>等待首次连接</small></div><span className="agent-dot" /></div>
+          <div className="sidebar-bottom">
+          <div className="sidebar-agent"><span className="agent-orb"><Icon name="shield" size={15} /></span><div><strong>采集器接入</strong><small>{!apiBase ? '演示模式' : cloudStatus === 'connected' ? '云端已连接' : '云端连接中断'}</small></div><span className={`agent-dot ${apiBase ? cloudStatus : ''}`} /></div>
           <button className="nav-item settings-item" onClick={() => setView('nodes')}><Icon name="settings" size={18} /><span>工作区设置</span></button>
           <div className="user-profile"><div className="user-avatar">C</div><div><strong>管理员</strong><small>个人工作区</small></div><Icon name="more" size={17} /></div>
         </div>
@@ -321,9 +399,10 @@ function App() {
 
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumbs"><span>个人节点集群</span><Icon name="chevron" size={14} /><strong>{view === 'overview' ? '工作台' : view === 'nodes' ? '节点管理' : '告警记录'}</strong></div>
+          <div className="breadcrumbs"><span>个人节点集群</span><Icon name="chevron" size={14} /><strong>{view === 'overview' ? '工作台' : view === 'nodes' ? '节点管理' : view === 'alerts' ? '告警记录' : 'AI 运维助手'}</strong></div>
           <div className="topbar-actions">
-            <span className="demo-pill"><span />演示模式</span>
+            <span className={`demo-pill ${apiBase ? cloudStatus : ''}`}><span />{!apiBase ? '演示模式' : cloudStatus === 'connected' ? '实时连接' : '云端中断'}</span>
+            <button className={`icon-button pet-toggle ${petMemory.visible ? 'active' : ''}`} aria-label={petMemory.visible ? '隐藏电子宠物' : '显示电子宠物'} aria-pressed={petMemory.visible} title={petMemory.visible ? '隐藏电子宠物' : '显示电子宠物'} onClick={() => setPetMemory((current) => ({ ...current, visible: !current.visible }))}><Icon name="pet" /></button>
             <button className="icon-button" aria-label="搜索节点" onClick={openNodeSearch}><Icon name="search" /></button>
             <button className="icon-button notice-button" aria-label="查看告警" onClick={() => setView('alerts')}><Icon name="bell" /><i /></button>
             <span className="topbar-divider" />
@@ -342,7 +421,7 @@ function App() {
                   role="tab"
                   aria-selected={view === item.id}
                   aria-controls="workspace-tab-panel"
-                  aria-label={item.count ? `${item.label}，${item.count} 条告警` : item.label}
+                  aria-label={item.count ? `${item.label}，${item.count} ${item.id === 'ai' ? '项待处理' : '条告警'}` : item.label}
                   tabIndex={view === item.id ? 0 : -1}
                   className={`workspace-tab ${view === item.id ? 'active' : ''}`}
                   onClick={() => setView(item.id)}
@@ -358,7 +437,7 @@ function App() {
         </div>
 
         <div className={`page-content ${view === 'overview' ? 'workbench-content' : ''}`}>
-          {view !== 'overview' && <div className="demo-notice"><span className="notice-symbol">i</span><span><strong>原型演示</strong> 当前显示模拟节点数据；接入各电脑上的 NodeFlow 采集器后，这里会展示实时状态。</span><button onClick={(event) => event.currentTarget.parentElement?.remove()} aria-label="关闭提示">×</button></div>}
+          {view !== 'overview' && view !== 'ai' && <div className="demo-notice"><span className="notice-symbol">i</span><span><strong>{apiBase ? '实时数据' : '原型演示'}</strong> {apiBase ? '节点状态来自云端 API，每 5 秒自动刷新。' : '当前显示模拟节点数据；接入各电脑上的 NodeFlow 采集器后，这里会展示实时状态。'}</span><button onClick={(event) => event.currentTarget.parentElement?.remove()} aria-label="关闭提示">×</button></div>}
           {operationNotice && <div className={`operation-toast ${operationNotice.state}`} role="status" aria-live="polite"><span>{operationNotice.state === 'running' ? '◌' : '✓'}</span><span>{operationNotice.text}</span><button onClick={() => setOperationNotice(null)} aria-label="关闭操作提示">×</button></div>}
 
           <div id="workspace-tab-panel" className="workspace-tab-panel" role="tabpanel" tabIndex={0} aria-labelledby={`workspace-tab-${view}`}>
@@ -400,15 +479,41 @@ function App() {
           </>}
 
           {view === 'alerts' && <>
-            <section className="page-heading"><div><div className="eyebrow">EVENT CENTER <span>·</span> {events.length} OPEN</div><h1>告警记录</h1><p>集中查看节点离线、服务异常和网络卡顿迹象。</p></div><button className="button secondary" onClick={refresh}><Icon name="refresh" size={16} />刷新列表</button></section>
-            <div className="alert-summary"><div><span className="alert-summary-icon warning"><Icon name="alert" size={18} /></span><strong>{events.length}</strong><span>待处理</span></div><div><span className="alert-summary-icon offline"><Icon name="signal" size={18} /></span><strong>{events.filter((event) => event.tone === 'offline').length}</strong><span>节点离线</span></div><div><span className="alert-summary-icon blue"><Icon name="signal" size={18} /></span><strong>{stutterRiskCount}</strong><span>疑似卡顿</span></div><span className="alert-filter">最近 24 小时 <Icon name="down" size={14} /></span></div>
-            <section className="panel alerts-list-panel"><EventTable /></section>
+            <section className="page-heading"><div><div className="eyebrow">EVENT CENTER <span>·</span> {visibleEvents.length} OPEN</div><h1>告警记录</h1><p>集中查看节点离线、服务异常和网络卡顿迹象。</p></div><button className="button secondary" onClick={refresh}><Icon name="refresh" size={16} />刷新列表</button></section>
+            <div className="alert-summary"><div><span className="alert-summary-icon warning"><Icon name="alert" size={18} /></span><strong>{visibleEvents.length}</strong><span>待处理</span></div><div><span className="alert-summary-icon offline"><Icon name="signal" size={18} /></span><strong>{visibleEvents.filter((event) => event.tone === 'offline').length}</strong><span>节点离线</span></div><div><span className="alert-summary-icon blue"><Icon name="signal" size={18} /></span><strong>{stutterRiskCount}</strong><span>疑似卡顿</span></div><span className="alert-filter">最近 24 小时 <Icon name="down" size={14} /></span></div>
+            <section className="panel alerts-list-panel"><EventTable events={visibleEvents} /></section>
           </>}
+
+          {view === 'ai' && <AiOpsPanel
+            insights={aiInsights}
+            decisions={aiDecisions}
+            summary={aiSummary}
+            onAcknowledge={(id) => setInsightStatus((current) => ({ ...current, [id]: 'acknowledged' }))}
+            onResolve={(id) => setInsightStatus((current) => ({ ...current, [id]: 'resolved' }))}
+            onRunDecision={runAiDecision}
+            onRefresh={() => { setInsightStatus({}); setAiRefreshToken((token) => token + 1); refresh() }}
+          />}
 
           {view !== 'overview' && <footer className="page-footer"><span>NodeFlow <span className="footer-dot">·</span> 节点运行工作台</span><span>工作台原型 <span className="footer-dot">·</span> 数据为演示用途</span></footer>}
           </div>
         </div>
       </main>
+      {petMemory.visible && <FloatingPet
+        insights={aiInsights}
+        decisions={aiDecisions}
+        summary={aiSummary}
+        nodeNames={nodeNames}
+        nodes={nodes}
+        memory={petMemory}
+        onMemoryChange={setPetMemory}
+        onFocusNode={(nodeId) => { setSelectedId(nodeId); setView('overview') }}
+        onRunDecision={runAiDecision}
+        onAcknowledge={(id) => setInsightStatus((current) => ({ ...current, [id]: 'acknowledged' }))}
+        onResolve={(id) => setInsightStatus((current) => ({ ...current, [id]: 'resolved' }))}
+        onOpenView={(nextView) => setView(nextView)}
+        onOpenAiView={() => setView('ai')}
+        onOpenWorkbench={() => setView('overview')}
+      />}
       {expandedNode && <div className="node-details-backdrop" onClick={(event) => { if (event.target === event.currentTarget) setExpandedNodeId(null) }}>
         <section ref={nodeDetailsDialogRef} className="node-details-dialog" role="dialog" aria-modal={pendingAction ? undefined : true} aria-labelledby="node-details-title" inert={Boolean(pendingAction)} tabIndex={-1}>
           <button ref={nodeDetailsCloseButtonRef} type="button" className="operation-dialog-close node-details-dialog-close" onClick={() => setExpandedNodeId(null)} aria-label="关闭节点详情">×</button>
@@ -426,8 +531,10 @@ function App() {
   )
 }
 
-function EventTable({ compact = false }: { compact?: boolean }) {
-  const shownEvents = compact ? events.slice(0, 3) : events
+type DemoEvent = (typeof events)[number]
+
+function EventTable({ events }: { events: DemoEvent[] }) {
+  const shownEvents = events
   return <div className="table-wrap"><table className="data-table event-table"><thead><tr><th>事件</th><th>节点</th><th>发生时间</th><th>级别</th><th /></tr></thead><tbody>{shownEvents.map((event) => <tr key={`${event.node}-${event.time}`}><td><div className="event-cell"><span className={`event-icon ${event.tone}`}><Icon name={event.tone === 'offline' ? 'signal' : 'alert'} size={15} /></span><span><strong>{event.title}</strong><small>{event.detail}</small></span></div></td><td><span className="event-node">{event.node}</span></td><td><span className="event-time">今天 {event.time}</span></td><td><StatusBadge status={event.tone} /></td><td><Icon name="chevron" size={15} /></td></tr>)}</tbody></table></div>
 }
 

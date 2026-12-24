@@ -89,6 +89,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(78, 121, 246
 .demo-pill > span { width: 5px; height: 5px; border-radius: 50%; background: #e5a64d; }
 .icon-button { position: relative; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #7c879a; cursor: pointer; }
 .icon-button:hover { background: #f2f5f9; color: #39475f; }
+.icon-button.pet-toggle.active { background: #eef3ff; color: #4f74e8; }
 .notice-button i { position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border: 1px solid #fff; border-radius: 50%; background: #e89d45; }
 .topbar-divider { width: 1px; height: 21px; background: #e8ebf0; }
 .top-user { display: flex; align-items: center; gap: 8px; color: #566176; font-size: 10px; }
